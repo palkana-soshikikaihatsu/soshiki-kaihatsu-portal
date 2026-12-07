@@ -157,6 +157,21 @@
     });
   }
 
+  const EMOJI_GROUPS = [
+    { id: "face", label: "顔", emojis: ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "😗", "😚", "😙", "😋", "😛", "😜", "🤪", "😝", "🤗", "🤭", "🫢", "🫣", "🤔", "🫡", "🤨", "😐", "😑", "😶", "😏", "😒", "🙄", "😬", "😌", "😔", "😪", "🤤", "😴", "😷", "🤒", "🤕", "😎", "🤓", "😕", "😟", "😮", "😯", "😲", "😳", "🥺", "😢", "😭", "😤", "😠", "🤯", "😱", "😰", "😓", "🫠"] },
+    { id: "hand", label: "手", emojis: ["👋", "🤚", "🖐️", "✋", "🖖", "👌", "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️", "👍", "👎", "✊", "👊", "🤛", "🤜", "👏", "🙌", "🫶", "👐", "🤲", "🤝", "🙏", "💪", "✍️", "🤳"] },
+    { id: "work", label: "仕事", emojis: ["💼", "👔", "📁", "📂", "🗂️", "📅", "📆", "🗓️", "📌", "📍", "📝", "✏️", "🖊️", "📊", "📈", "📉", "📋", "📎", "📏", "🔒", "🔑", "💡", "💻", "🖥️", "⌨️", "🖱️", "📱", "☎️", "📧", "📨", "📤", "📥", "📦", "🏷️", "🏆", "🎯", "⏱️", "⏰", "📢", "📣", "🔔", "👀", "💬", "💭", "✅", "☑️", "❌", "❗", "❓", "💯"] },
+    { id: "event", label: "行事", emojis: ["🎉", "🎊", "🎈", "🎁", "🎀", "🎂", "✨", "⭐", "🌟", "💫", "🔥", "🍀", "🌸", "🌷", "🌺", "🌻", "🌼", "💐", "🌹", "☘️", "🌱", "☀️", "🌤️", "⛅", "🌧️", "☔", "❄️", "☃️", "🌈", "🌙", "🎆", "🎇", "🎄", "🎃", "🎏", "🎍", "🎎", "🎋", "🥇", "🥈", "🥉", "🎖️", "📷"] },
+    { id: "food", label: "食事", emojis: ["☕", "🍵", "🧃", "🥤", "🍶", "🍺", "🍻", "🥂", "🍷", "🍩", "🍪", "🍰", "🧁", "🍫", "🍬", "🍎", "🍊", "🍋", "🍇", "🍓", "🍑", "🍞", "🥐", "🧀", "🍳", "🍙", "🍚", "🍛", "🍜", "🍝", "🍣", "🍱", "🥟", "🍤", "🍢", "🍡"] },
+    { id: "mark", label: "記号", emojis: ["❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "💔", "❣️", "💕", "💖", "💗", "💞", "💝", "💘", "⭕", "🔴", "🟠", "🟡", "🟢", "🔵", "🟣", "⚫", "⚪", "🔺", "🔻", "🔶", "🔷", "▶️", "⬆️", "⬇️", "⬅️", "➡️", "↗️", "↘️", "↙️", "↖️", "🔁", "🔄", "➕", "➖", "✔️", "⚠️", "🚫", "♻️", "🆕", "🆗"] }
+  ];
+
+  function emojiPanelHtml() {
+    const tabs = EMOJI_GROUPS.map((group, index) => `<button type="button" role="tab" data-emoji-tab="${group.id}" aria-selected="${index === 0 ? "true" : "false"}">${group.label}</button>`).join("");
+    const grids = EMOJI_GROUPS.map((group, index) => `<div class="emoji-grid" role="tabpanel" data-emoji-grid="${group.id}"${index === 0 ? "" : " hidden"}>${group.emojis.map((emoji) => `<button type="button" data-emoji="${emoji}" aria-label="${emoji}">${emoji}</button>`).join("")}</div>`).join("");
+    return `<div class="emoji-tabs" role="tablist" aria-label="絵文字のジャンル">${tabs}</div>${grids}`;
+  }
+
   function editorView() {
     const atts = (editing.attachments || []).map((a) => `
       <div class="file-chip">
@@ -201,7 +216,7 @@
             <span class="emoji-wrap">
               <button class="editor-btn" type="button" data-cmd="emoji" aria-expanded="false" aria-controls="emoji-panel">絵文字</button>
               <div class="emoji-panel" id="emoji-panel" hidden>
-                ${["😀", "😊", "😄", "😉", "🤔", "😅", "😭", "🙏", "👏", "👍", "👀", "✨", "⭐", "💡", "📌", "📢", "📝", "✅", "❗", "📅", "🎉", "🍀", "💪", "🙌", "❤️", "💙", "💚", "🧡", "🔥", "📣", "👥", "💼"].map((emoji) => `<button type="button" data-emoji="${emoji}" aria-label="${emoji}">${emoji}</button>`).join("")}
+                ${emojiPanelHtml()}
               </div>
             </span>
           </div>
@@ -260,6 +275,11 @@
       const cmd = e.target.closest("[data-cmd]");
       if (color) {
         applyColor(color.dataset.color);
+        return;
+      }
+      const emojiTab = e.target.closest("[data-emoji-tab]");
+      if (emojiTab) {
+        showEmojiTab(emojiTab.dataset.emojiTab);
         return;
       }
       const emoji = e.target.closest("[data-emoji]");
@@ -388,6 +408,15 @@
     const toggle = document.querySelector("[data-cmd='emoji']");
     if (panel) panel.hidden = true;
     if (toggle) toggle.setAttribute("aria-expanded", "false");
+  }
+
+  function showEmojiTab(id) {
+    document.querySelectorAll("[data-emoji-tab]").forEach((btn) => {
+      btn.setAttribute("aria-selected", btn.dataset.emojiTab === id ? "true" : "false");
+    });
+    document.querySelectorAll("[data-emoji-grid]").forEach((grid) => {
+      grid.hidden = grid.dataset.emojiGrid !== id;
+    });
   }
 
   function toggleEmojiPanel() {
