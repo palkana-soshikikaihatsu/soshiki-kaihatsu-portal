@@ -556,19 +556,21 @@
         return;
       }
       const published = document.getElementById("published").checked;
+      const hasMedia = prepared.pending.length > 0 || pendingFiles.length > 0;
+      let body = prepared.html;
       let saved = await PortalAPI.savePost({
         id: editing.id,
         title: form.title.value.trim(),
-        body: prepared.html,
+        body,
         category: form.category.value,
-        published
+        published: hasMedia ? false : published
       });
       if (prepared.pending.length) {
         const urls = {};
         for (const item of prepared.pending) {
-          err.textContent = `${item.file.name || "画像"} を本文に挿入しています…`;
-          const base64 = await PortalAPI.readAsBase64(item.file);
-          const att = await PortalAPI.uploadAttachment(saved.id, item.file, base64);
+          err.textContent = `${item.file.name || "画像"} を保存しています…`;
+          const att = await PortalAPI.uploadAttachment(saved.id, item.file);
+          if (!att.url) throw new Error("画像の公開URLを取得できませんでした。もう一度保存してください。");
           urls[item.id] = att.url;
           const live = document.querySelector(`#body img[data-inline="${item.id}"]`);
           if (live) {
@@ -577,28 +579,29 @@
           }
           pendingInline = pendingInline.filter((entry) => entry.id !== item.id);
         }
-        const placed = replaceInlineImages(document.getElementById("body").innerHTML, urls);
-        if (placed.length > 49000) {
+        body = replaceInlineImages(document.getElementById("body").innerHTML, urls);
+        if (body.length > 49000) {
           err.textContent = "本文が長すぎます。文章を短くするか、画像の枚数を減らしてください。";
           return;
         }
+      }
+      for (const file of pendingFiles) {
+        err.textContent = `${file.name} を保存しています…`;
+        const att = await PortalAPI.uploadAttachment(saved.id, file);
+        saved.attachments = saved.attachments || [];
+        saved.attachments.push(att);
+      }
+      pendingFiles = [];
+      if (hasMedia) {
         saved = await PortalAPI.savePost({
           id: saved.id,
           title: form.title.value.trim(),
-          body: placed,
+          body,
           category: form.category.value,
           published
         });
       }
       editing = saved;
-      for (const file of pendingFiles) {
-        err.textContent = `${file.name} をアップロード中…`;
-        const base64 = await PortalAPI.readAsBase64(file);
-        const att = await PortalAPI.uploadAttachment(saved.id, file, base64);
-        editing.attachments = editing.attachments || [];
-        editing.attachments.push(att);
-      }
-      pendingFiles = [];
       message = "保存しました。";
       view = "list";
       render();

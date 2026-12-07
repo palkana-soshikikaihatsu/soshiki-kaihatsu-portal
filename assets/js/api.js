@@ -86,6 +86,54 @@
     });
   }
 
+  function readFileBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        const comma = result.indexOf(",");
+        resolve(comma >= 0 ? result.slice(comma + 1) : result);
+      };
+      reader.onerror = () => reject(new Error("ファイルの読み込みに失敗しました"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function shrinkImage(file) {
+    if (!file || !/^image\//.test(file.type || "") || file.type === "image/gif") {
+      return Promise.resolve(file);
+    }
+    const maxEdge = 1600;
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const longest = Math.max(img.naturalWidth || 1, img.naturalHeight || 1);
+        const scale = Math.min(1, maxEdge / longest);
+        const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+        const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(url);
+          if (!blob || blob.size >= file.size) {
+            resolve(file);
+            return;
+          }
+          const base = String(file.name || "image").replace(/\.[^.]+$/, "");
+          resolve(new File([blob], base + ".jpg", { type: "image/jpeg" }));
+        }, "image/jpeg", 0.82);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(file);
+      };
+      img.src = url;
+    });
+  }
+
   function handleDemo(payload) {
     const action = payload.action;
     if (action === "listPosts" || action === "adminListPosts") {
@@ -214,18 +262,21 @@
       if (!data.ok) throw new Error(data.error || "削除に失敗しました");
       return data;
     },
-    async uploadAttachment(postId, file, base64) {
+    async uploadAttachment(postId, file) {
       const session = getSession();
+      const prepared = await shrinkImage(file);
       const data = await request({
         action: "uploadAttachment",
         token: session && session.token,
         postId,
-        name: file.name,
-        mimeType: file.type || "application/octet-stream",
-        size: file.size,
-        data: base64
+        name: prepared.name,
+        mimeType: prepared.type || "application/octet-stream",
+        size: prepared.size,
+        data: await readFileBase64(prepared)
       });
-      if (!data.ok) throw new Error(data.error || "アップロードに失敗しました");
+      if (!data.ok || !data.attachment || !data.attachment.driveFileId) {
+        throw new Error(data.error || "画像を保存できませんでした。公開は止めてあるので、もう一度保存してください。");
+      }
       return data.attachment;
     },
     async deleteAttachment(id) {
