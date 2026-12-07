@@ -76,52 +76,14 @@
   }
 
   async function uploadFile(payload) {
-    const data = String(payload.data || "");
-    const directPayload = {
+    return requestPost({
       action: "uploadAttachment",
       token: payload.token,
       postId: payload.postId,
       name: payload.name,
       mimeType: payload.mimeType,
-      data: data
-    };
-
-    if (data.length <= 12000) {
-      return requestGet(directPayload);
-    }
-
-    const started = await requestGet({
-      action: "uploadInit",
-      token: payload.token,
-      postId: payload.postId,
-      name: payload.name,
-      mimeType: payload.mimeType,
-      total: Math.ceil(data.length / 4500) || 1
+      data: String(payload.data || "")
     });
-
-    if (!started.ok && /未知のアクション/.test(String(started.error || ""))) {
-      return requestGet(directPayload);
-    }
-    if (!started.ok) throw new Error(started.error || "アップロードを開始できませんでした");
-
-    const total = Math.ceil(data.length / 4500) || 1;
-    for (let i = 0; i < total; i++) {
-      const part = await requestGet({
-        action: "uploadChunk",
-        token: payload.token,
-        uploadId: started.uploadId,
-        index: i,
-        data: data.slice(i * 4500, (i + 1) * 4500)
-      });
-      if (!part.ok) throw new Error(part.error || "アップロードに失敗しました");
-    }
-    const done = await requestGet({
-      action: "uploadCommit",
-      token: payload.token,
-      uploadId: started.uploadId
-    });
-    if (!done.ok) throw new Error(done.error || "アップロードの確定に失敗しました");
-    return done;
   }
 
   function handleDemo(payload) {
