@@ -289,6 +289,14 @@ a { color: var(--blue-dark); }
 }
 .rich-editor:empty:before { content: attr(data-placeholder); color: var(--muted); }
 .editor-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; font-weight: 500; }
+.preview-layer {
+  position: fixed; inset: 0; z-index: 80; overflow: auto;
+  padding: 32px 16px; background: rgba(15, 39, 68, .45);
+}
+.preview-layer[hidden] { display: none; }
+.preview-panel { width: min(860px, 100%); margin: 0 auto; }
+.preview-panel .article { margin-top: 8px; }
+.preview-panel .article h1 { margin: 12px 0 0; font-size: 28px; }
 .attachments { display: grid; gap: 10px; margin-top: 24px; }
 .file-chip, .image-attach {
   border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;

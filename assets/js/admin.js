@@ -179,9 +179,12 @@
         <label for="body">本文</label>
         <div class="editor-shell">
           <div class="editor-toolbar" role="toolbar" aria-label="本文の装飾">
+            <button class="editor-btn" type="button" data-cmd="undo">戻す</button>
+            <button class="editor-btn" type="button" data-cmd="redo">やり直す</button>
             <button class="editor-btn" type="button" data-cmd="bold"><b>B</b> 太字</button>
             <button class="editor-btn" type="button" data-cmd="h2">見出し</button>
             <button class="editor-btn" type="button" data-cmd="ul">箇条書き</button>
+            <button class="editor-btn" type="button" data-cmd="ol">番号</button>
             <span class="color-tools" role="group" aria-label="文字色">
               <button class="color-swatch" type="button" data-color="#0f2744" style="background:#0f2744" title="紺"></button>
               <button class="color-swatch" type="button" data-color="#0369a1" style="background:#0369a1" title="青"></button>
@@ -192,13 +195,14 @@
                 <input id="text-color" type="color" value="#0f2744" aria-label="その他の色">
               </label>
             </span>
+            <button class="editor-btn" type="button" data-cmd="clear" title="太字・文字色・見出しを戻す">標準</button>
             <button class="editor-btn" type="button" data-cmd="link">リンク</button>
             <button class="editor-btn" type="button" data-cmd="image">画像</button>
           </div>
           <div id="body" class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="本文を入力してください"></div>
           <input id="inline-image" type="file" accept="image/*" hidden>
         </div>
-        <p class="editor-hint">選択した文字を太字や色にできます。画像は本文のカーソル位置に入り、保存時にアップロードされます。</p>
+        <p class="editor-hint">標準で太字・文字色・見出しを戻せます。画像は本文のカーソル位置に入り、保存時にアップロードされます。</p>
         <label><input type="checkbox" id="published" ${editing.published ? "checked" : ""}> 公開する</label>
         <label>画像・ファイル</label>
         <div class="dropzone" id="dropzone">ここにファイルをドロップ、またはクリックして選択<br><small>1ファイル ${Math.round(cfg.maxFileBytes / 1024 / 1024)}MBまで（画像・PDF・Office・ZIP）</small>
@@ -206,10 +210,29 @@
         </div>
         <div class="file-list">${atts}${queued}</div>
         <div class="form-actions">
+          <button class="btn btn-outline" id="preview-open" type="button">プレビュー</button>
           <button class="btn btn-primary" type="submit">保存</button>
         </div>
         <p class="error" id="edit-error">${escapeHtml(message)}</p>
-      </form>`;
+      </form>
+      <div class="preview-layer" id="preview-layer" hidden>
+        <div class="preview-panel">
+          <div class="admin-toolbar">
+            <h2>公開プレビュー</h2>
+            <button class="btn btn-outline" id="preview-close" type="button">閉じる</button>
+          </div>
+          <article class="article">
+            <div class="news-meta">
+              <span class="badge" id="preview-category"></span>
+              <span id="preview-date"></span>
+            </div>
+            <h1 id="preview-title"></h1>
+            <div class="article-body is-rich" id="preview-body"></div>
+            <div class="attachments" id="preview-files"></div>
+          </article>
+          <p class="editor-hint">この画面は保存前の確認です。まだ公開されていません。</p>
+        </div>
+      </div>`;
   }
 
   function bindEditor() {
@@ -234,12 +257,25 @@
         return;
       }
       if (!cmd) return;
+      if (cmd.dataset.cmd === "undo") historyEdit("undo");
+      if (cmd.dataset.cmd === "redo") historyEdit("redo");
       if (cmd.dataset.cmd === "bold") exec("bold");
       if (cmd.dataset.cmd === "h2") exec("formatBlock", "H2");
       if (cmd.dataset.cmd === "ul") exec("insertUnorderedList");
+      if (cmd.dataset.cmd === "ol") exec("insertOrderedList");
+      if (cmd.dataset.cmd === "clear") clearFormat();
       if (cmd.dataset.cmd === "link") applyLink();
       if (cmd.dataset.cmd === "image") document.getElementById("inline-image").click();
     });
+    document.getElementById("preview-open").addEventListener("click", openPreview);
+    document.getElementById("preview-close").addEventListener("click", closePreview);
+    document.getElementById("preview-layer").addEventListener("click", (e) => {
+      if (e.target.id === "preview-layer") closePreview();
+    });
+    if (!document.body.dataset.previewKey) {
+      document.addEventListener("keydown", onPreviewKey);
+      document.body.dataset.previewKey = "1";
+    }
     document.getElementById("text-color").addEventListener("input", (e) => applyColor(e.target.value));
     document.getElementById("inline-image").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
@@ -324,6 +360,60 @@
 
   function applyColor(color) {
     exec("foreColor", color);
+  }
+
+  function historyEdit(command) {
+    const editor = document.getElementById("body");
+    if (!editor) return;
+    editor.focus();
+    document.execCommand(command, false, null);
+    saveSelection();
+  }
+
+  function clearFormat() {
+    restoreSelection();
+    document.execCommand("removeFormat", false, null);
+    const block = String(document.queryCommandValue("formatBlock") || "");
+    if (/^h[1-6]$/i.test(block)) document.execCommand("formatBlock", false, "P");
+    saveSelection();
+  }
+
+  function onPreviewKey(e) {
+    if (e.key === "Escape") closePreview();
+  }
+
+  function closePreview() {
+    const layer = document.getElementById("preview-layer");
+    if (layer) layer.hidden = true;
+  }
+
+  function openPreview() {
+    const layer = document.getElementById("preview-layer");
+    const editor = document.getElementById("body");
+    if (!layer || !editor) return;
+    const title = document.getElementById("title").value.trim() || "（タイトル未入力）";
+    const category = document.getElementById("category").value || "お知らせ";
+    const when = (editing && editing.createdAt) || new Date().toISOString();
+    document.getElementById("preview-title").textContent = title;
+    document.getElementById("preview-category").textContent = category;
+    document.getElementById("preview-date").textContent = formatDate(when);
+    const safe = sanitizeRichHtml(editor.innerHTML, { allowBlob: true });
+    document.getElementById("preview-body").innerHTML = safe || "<p>本文はまだありません。</p>";
+    const savedFiles = (editing.attachments || []).filter((att) => {
+      if (!(att.mimeType || "").startsWith("image/")) return true;
+      return !att.driveFileId || editor.innerHTML.indexOf(att.driveFileId) < 0;
+    });
+    const fileHtml = savedFiles.map((att) => {
+      if ((att.mimeType || "").startsWith("image/")) {
+        return `<figure class="image-attach"><img src="${fileUrl(att)}" alt="${escapeHtml(att.name || "")}"><figcaption>${escapeHtml(att.name || "画像")}</figcaption></figure>`;
+      }
+      return `<div class="file-chip"><span>${escapeHtml(att.name || "ファイル")}</span><span>添付</span></div>`;
+    }).join("");
+    const queuedHtml = pendingFiles.map((file) => `<div class="file-chip"><span>${escapeHtml(file.name)}（保存後に添付）</span></div>`).join("");
+    const files = document.getElementById("preview-files");
+    files.innerHTML = fileHtml + queuedHtml;
+    files.hidden = !files.innerHTML;
+    layer.hidden = false;
   }
 
   function applyLink() {
