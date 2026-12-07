@@ -198,6 +198,12 @@
             <button class="editor-btn" type="button" data-cmd="clear" title="太字・文字色・見出しを戻す">標準</button>
             <button class="editor-btn" type="button" data-cmd="link">リンク</button>
             <button class="editor-btn" type="button" data-cmd="image">画像</button>
+            <span class="emoji-wrap">
+              <button class="editor-btn" type="button" data-cmd="emoji" aria-expanded="false" aria-controls="emoji-panel">絵文字</button>
+              <div class="emoji-panel" id="emoji-panel" hidden>
+                ${["😀", "😊", "😄", "😉", "🤔", "😅", "😭", "🙏", "👏", "👍", "👀", "✨", "⭐", "💡", "📌", "📢", "📝", "✅", "❗", "📅", "🎉", "🍀", "💪", "🙌", "❤️", "💙", "💚", "🧡", "🔥", "📣", "👥", "💼"].map((emoji) => `<button type="button" data-emoji="${emoji}" aria-label="${emoji}">${emoji}</button>`).join("")}
+              </div>
+            </span>
           </div>
           <div id="body" class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="本文を入力してください"></div>
           <input id="inline-image" type="file" accept="image/*" hidden>
@@ -256,6 +262,11 @@
         applyColor(color.dataset.color);
         return;
       }
+      const emoji = e.target.closest("[data-emoji]");
+      if (emoji) {
+        insertEmoji(emoji.dataset.emoji);
+        return;
+      }
       if (!cmd) return;
       if (cmd.dataset.cmd === "undo") historyEdit("undo");
       if (cmd.dataset.cmd === "redo") historyEdit("redo");
@@ -266,12 +277,23 @@
       if (cmd.dataset.cmd === "clear") clearFormat();
       if (cmd.dataset.cmd === "link") applyLink();
       if (cmd.dataset.cmd === "image") document.getElementById("inline-image").click();
+      if (cmd.dataset.cmd === "emoji") toggleEmojiPanel();
     });
     document.getElementById("preview-open").addEventListener("click", openPreview);
     document.getElementById("preview-close").addEventListener("click", closePreview);
     document.getElementById("preview-layer").addEventListener("click", (e) => {
       if (e.target.id === "preview-layer") closePreview();
     });
+    if (!document.body.dataset.emojiKey) {
+      document.addEventListener("click", (e) => {
+        const panel = document.getElementById("emoji-panel");
+        if (!panel || panel.hidden || e.target.closest(".emoji-wrap")) return;
+        panel.hidden = true;
+        const toggle = document.querySelector("[data-cmd='emoji']");
+        if (toggle) toggle.setAttribute("aria-expanded", "false");
+      });
+      document.body.dataset.emojiKey = "1";
+    }
     if (!document.body.dataset.previewKey) {
       document.addEventListener("keydown", onPreviewKey);
       document.body.dataset.previewKey = "1";
@@ -356,6 +378,24 @@
     restoreSelection();
     document.execCommand(command, false, value);
     saveSelection();
+  }
+
+  function insertEmoji(emoji) {
+    restoreSelection();
+    document.execCommand("insertText", false, emoji);
+    saveSelection();
+    const panel = document.getElementById("emoji-panel");
+    const toggle = document.querySelector("[data-cmd='emoji']");
+    if (panel) panel.hidden = true;
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleEmojiPanel() {
+    const panel = document.getElementById("emoji-panel");
+    const toggle = document.querySelector("[data-cmd='emoji']");
+    if (!panel) return;
+    panel.hidden = !panel.hidden;
+    if (toggle) toggle.setAttribute("aria-expanded", panel.hidden ? "false" : "true");
   }
 
   function applyColor(color) {
