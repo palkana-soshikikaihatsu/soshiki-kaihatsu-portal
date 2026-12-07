@@ -2,9 +2,13 @@
   const listEl = document.getElementById("news-list");
   const articleEl = document.getElementById("article");
 
-  function renderAttachments(attachments) {
+  function renderAttachments(attachments, body) {
     if (!attachments || !attachments.length) return "";
-    const images = attachments.filter((a) => (a.mimeType || "").startsWith("image/"));
+    const source = String(body || "");
+    const images = attachments.filter((a) => {
+      if (!(a.mimeType || "").startsWith("image/")) return false;
+      return !a.driveFileId || source.indexOf(a.driveFileId) < 0;
+    });
     const files = attachments.filter((a) => !(a.mimeType || "").startsWith("image/"));
     const imageHtml = images.map((a) => {
       const url = fileUrl(a);
@@ -32,7 +36,7 @@
           <div class="news-body">
             <div class="news-meta">${demo}<span>${formatDate(post.createdAt)}</span></div>
             <h3>${escapeHtml(post.title)}</h3>
-            <p>${escapeHtml((post.body || "").replace(/\s+/g, " ").slice(0, 120))}…</p>
+            <p>${escapeHtml(plainExcerpt(post.body, 120))}</p>
           </div>
         </a>`;
       }).join("");
@@ -56,8 +60,8 @@
           ${post.author ? `<span>${escapeHtml(post.author)}</span>` : ""}
         </div>
         <h1>${escapeHtml(post.title)}</h1>
-        <div class="article-body">${renderMarkdown(post.body || "")}</div>
-        ${renderAttachments(post.attachments)}
+        <div class="article-body${looksLikeHtml(post.body) ? " is-rich" : ""}">${renderPostBody(post.body || "")}</div>
+        ${renderAttachments(post.attachments, post.body)}
       `;
     }).catch((err) => {
       articleEl.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;

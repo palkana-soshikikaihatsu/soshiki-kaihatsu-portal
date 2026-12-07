@@ -47,8 +47,29 @@
       throw new Error("サーバーに接続できませんでした。ファイルが大きい場合は、より小さいファイルで試すか、GASを最新コードで新しくデプロイしてください。");
     }
     const text = await res.text();
+    return parseGasJson(text);
+  }
+
+  async function requestPost(payload) {
+    let res;
     try {
-      return JSON.parse(text);
+      res = await fetch(cfg.gasUrl, {
+        method: "POST",
+        redirect: "follow",
+        cache: "no-store",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+    } catch (err) {
+      throw new Error("サーバーに接続できませんでした。通信環境を確認して、もう一度保存してください。");
+    }
+    return parseGasJson(await res.text());
+  }
+
+  function parseGasJson(text) {
+    const raw = String(text || "").replace(/^\)\]\}',?\s*/, "").trim();
+    try {
+      return JSON.parse(raw);
     } catch (err) {
       throw new Error("サーバー応答を解析できませんでした。GASの最新コードを保存し、「デプロイ → 新しいデプロイ」を実行してください。");
     }
@@ -212,7 +233,7 @@
     },
     async savePost(post) {
       const session = getSession();
-      const data = await request({
+      const payload = {
         action: post.id ? "updatePost" : "createPost",
         token: session && session.token,
         id: post.id,
@@ -220,7 +241,8 @@
         body: post.body,
         category: post.category,
         published: post.published
-      });
+      };
+      const data = gasConfigured() ? await requestPost(payload) : await handleDemo(payload);
       if (!data.ok) throw new Error(data.error || "保存に失敗しました");
       return data.post;
     },

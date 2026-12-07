@@ -91,6 +91,117 @@
       .join("\n");
   };
 
+  window.looksLikeHtml = function (src) {
+    return /<\s*\/?\s*(p|div|h1|h2|h3|br|strong|b|em|i|u|span|img|ul|ol|li|font|blockquote|a)\b/i.test(src || "");
+  };
+
+  window.safeLinkUrl = function (href) {
+    const value = String(href || "").trim();
+    if (/^https?:\/\//i.test(value)) return value;
+    return "";
+  };
+
+  function safeColor(value) {
+    const v = String(value || "").trim();
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)) return v;
+    const rgb = v.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(0|1|0?\.\d+))?\s*\)$/i);
+    if (!rgb) return "";
+    const nums = [rgb[1], rgb[2], rgb[3]].map(Number);
+    if (nums.some((n) => n > 255)) return "";
+    return `rgb(${nums[0]}, ${nums[1]}, ${nums[2]})`;
+  }
+
+  function colorFromStyle(style) {
+    const matched = String(style || "").match(/(?:^|;)\s*color\s*:\s*([^;]+)/i);
+    return matched ? safeColor(matched[1]) : "";
+  }
+
+  function safeImageSrc(src, allowBlob) {
+    const value = String(src || "").trim();
+    if (allowBlob && /^blob:/i.test(value)) return value;
+    if (/^https:\/\//i.test(value)) return value;
+    return "";
+  }
+
+  function cleanRichNode(node, allowBlob) {
+    if (node.nodeType === 3) return document.createTextNode(node.textContent);
+    if (node.nodeType !== 1) return null;
+    let tag = node.tagName.toUpperCase();
+    if (tag === "H1") tag = "H2";
+    if (tag === "FONT") tag = "SPAN";
+    const drop = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, LINK: 1, META: 1, FORM: 1, INPUT: 1, TEXTAREA: 1, BUTTON: 1, SVG: 1 };
+    if (drop[tag]) return null;
+    const allow = { P: 1, DIV: 1, BR: 1, H2: 1, H3: 1, STRONG: 1, B: 1, EM: 1, I: 1, U: 1, UL: 1, OL: 1, LI: 1, A: 1, IMG: 1, SPAN: 1, BLOCKQUOTE: 1 };
+    if (!allow[tag]) {
+      const frag = document.createDocumentFragment();
+      Array.from(node.childNodes).forEach((child) => {
+        const cleaned = cleanRichNode(child, allowBlob);
+        if (cleaned) frag.appendChild(cleaned);
+      });
+      return frag;
+    }
+    if (tag === "BR") return document.createElement("br");
+    if (tag === "IMG") {
+      const src = safeImageSrc(node.getAttribute("src"), allowBlob);
+      if (!src) return null;
+      const img = document.createElement("img");
+      img.setAttribute("src", src);
+      img.setAttribute("alt", String(node.getAttribute("alt") || "").slice(0, 200));
+      const inlineId = String(node.getAttribute("data-inline") || "");
+      if (/^inl_[a-z0-9]+$/.test(inlineId)) img.setAttribute("data-inline", inlineId);
+      return img;
+    }
+    const el = document.createElement(tag.toLowerCase());
+    if (tag === "A") {
+      const href = window.safeLinkUrl(node.getAttribute("href"));
+      if (!href) {
+        const frag = document.createDocumentFragment();
+        Array.from(node.childNodes).forEach((child) => {
+          const cleaned = cleanRichNode(child, allowBlob);
+          if (cleaned) frag.appendChild(cleaned);
+        });
+        return frag;
+      }
+      el.setAttribute("href", href);
+      el.setAttribute("target", "_blank");
+      el.setAttribute("rel", "noopener");
+    }
+    if (tag === "SPAN") {
+      const color = safeColor(node.getAttribute("color")) || colorFromStyle(node.getAttribute("style"));
+      if (color) el.setAttribute("style", "color:" + color);
+    }
+    Array.from(node.childNodes).forEach((child) => {
+      const cleaned = cleanRichNode(child, allowBlob);
+      if (cleaned) el.appendChild(cleaned);
+    });
+    return el;
+  }
+
+  window.sanitizeRichHtml = function (html, options) {
+    const allowBlob = !!(options && options.allowBlob);
+    const src = new DOMParser().parseFromString(String(html || ""), "text/html");
+    const dest = document.createElement("div");
+    Array.from(src.body.childNodes).forEach((node) => {
+      const cleaned = cleanRichNode(node, allowBlob);
+      if (cleaned) dest.appendChild(cleaned);
+    });
+    return dest.innerHTML;
+  };
+
+  window.renderPostBody = function (src) {
+    if (window.looksLikeHtml(src)) return window.sanitizeRichHtml(src);
+    return window.renderMarkdown(src || "");
+  };
+
+  window.plainExcerpt = function (src, limit) {
+    const max = limit || 120;
+    const html = window.looksLikeHtml(src) ? String(src || "") : window.renderMarkdown(src || "");
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const text = (doc.body.textContent || "").replace(/\s+/g, " ").trim();
+    if (text.length <= max) return text;
+    return text.slice(0, max) + "…";
+  };
+
   window.fileUrl = function (att) {
     if (!att) return "";
     if (att.url) return att.url;
@@ -104,6 +215,9 @@
   };
 
   window.coverOf = function (post) {
+    const body = String((post && post.body) || "");
+    const inline = body.match(/<img\b[^>]*\bsrc=["'](https:\/\/[^"']+)["']/i);
+    if (inline) return inline[1];
     const images = (post.attachments || []).filter((a) => (a.mimeType || "").startsWith("image/"));
     return images[0] ? window.fileUrl(images[0]) : "";
   };

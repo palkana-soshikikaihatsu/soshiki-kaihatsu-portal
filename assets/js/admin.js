@@ -4,6 +4,8 @@
   let view = "list";
   let editing = null;
   let pendingFiles = [];
+  let pendingInline = [];
+  let savedRange = null;
   let message = "";
 
   function sessionValid() {
@@ -130,6 +132,8 @@
     document.getElementById("new-post").onclick = () => {
       editing = { title: "", body: "", category: "お知らせ", published: true, attachments: [] };
       pendingFiles = [];
+      pendingInline = [];
+      savedRange = null;
       view = "edit";
       render();
     };
@@ -137,6 +141,8 @@
       btn.onclick = async () => {
         editing = await PortalAPI.getPost(btn.dataset.edit, PortalAPI.getSession().token);
         pendingFiles = [];
+        pendingInline = [];
+        savedRange = null;
         view = "edit";
         render();
       };
@@ -170,8 +176,29 @@
         <select id="category" name="category">
           ${["お知らせ", "研修", "DX", "プロジェクト", "イベント"].map((c) => `<option ${editing.category === c ? "selected" : ""}>${c}</option>`).join("")}
         </select>
-        <label for="body">本文（見出しは ## 、太字は **文字**）</label>
-        <textarea id="body" name="body">${escapeHtml(editing.body || "")}</textarea>
+        <label for="body">本文</label>
+        <div class="editor-shell">
+          <div class="editor-toolbar" role="toolbar" aria-label="本文の装飾">
+            <button class="editor-btn" type="button" data-cmd="bold"><b>B</b> 太字</button>
+            <button class="editor-btn" type="button" data-cmd="h2">見出し</button>
+            <button class="editor-btn" type="button" data-cmd="ul">箇条書き</button>
+            <span class="color-tools" role="group" aria-label="文字色">
+              <button class="color-swatch" type="button" data-color="#0f2744" style="background:#0f2744" title="紺"></button>
+              <button class="color-swatch" type="button" data-color="#0369a1" style="background:#0369a1" title="青"></button>
+              <button class="color-swatch" type="button" data-color="#059669" style="background:#059669" title="緑"></button>
+              <button class="color-swatch" type="button" data-color="#d97706" style="background:#d97706" title="橙"></button>
+              <button class="color-swatch" type="button" data-color="#b91c1c" style="background:#b91c1c" title="赤"></button>
+              <label class="color-custom" title="その他の色">
+                <input id="text-color" type="color" value="#0f2744" aria-label="その他の色">
+              </label>
+            </span>
+            <button class="editor-btn" type="button" data-cmd="link">リンク</button>
+            <button class="editor-btn" type="button" data-cmd="image">画像</button>
+          </div>
+          <div id="body" class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="本文を入力してください"></div>
+          <input id="inline-image" type="file" accept="image/*" hidden>
+        </div>
+        <p class="editor-hint">選択した文字を太字や色にできます。画像は本文のカーソル位置に入り、保存時にアップロードされます。</p>
         <label><input type="checkbox" id="published" ${editing.published ? "checked" : ""}> 公開する</label>
         <label>画像・ファイル</label>
         <div class="dropzone" id="dropzone">ここにファイルをドロップ、またはクリックして選択<br><small>1ファイル ${Math.round(cfg.maxFileBytes / 1024 / 1024)}MBまで（画像・PDF・Office・ZIP）</small>
@@ -186,6 +213,40 @@
   }
 
   function bindEditor() {
+    const editor = document.getElementById("body");
+    editor.innerHTML = editorInitialHtml(editing.body || "");
+    editor.addEventListener("keyup", saveSelection);
+    editor.addEventListener("mouseup", saveSelection);
+    editor.addEventListener("paste", onEditorPaste);
+    editor.addEventListener("drop", onEditorDrop);
+    editor.addEventListener("dragover", (e) => e.preventDefault());
+
+    const toolbar = app.querySelector(".editor-toolbar");
+    toolbar.addEventListener("mousedown", (e) => {
+      if (e.target.closest("input, .color-custom")) return;
+      e.preventDefault();
+    });
+    toolbar.addEventListener("click", (e) => {
+      const color = e.target.closest("[data-color]");
+      const cmd = e.target.closest("[data-cmd]");
+      if (color) {
+        applyColor(color.dataset.color);
+        return;
+      }
+      if (!cmd) return;
+      if (cmd.dataset.cmd === "bold") exec("bold");
+      if (cmd.dataset.cmd === "h2") exec("formatBlock", "H2");
+      if (cmd.dataset.cmd === "ul") exec("insertUnorderedList");
+      if (cmd.dataset.cmd === "link") applyLink();
+      if (cmd.dataset.cmd === "image") document.getElementById("inline-image").click();
+    });
+    document.getElementById("text-color").addEventListener("input", (e) => applyColor(e.target.value));
+    document.getElementById("inline-image").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (file) insertInlineImage(file);
+    });
+
     document.getElementById("back-list").onclick = () => {
       view = "list";
       message = "";
@@ -223,11 +284,152 @@
 
   function captureForm() {
     const form = document.getElementById("post-form");
-    if (!form || !editing) return;
+    const editor = document.getElementById("body");
+    if (!form || !editing || !editor) return;
     editing.title = form.title.value;
-    editing.body = form.body.value;
+    editing.body = editor.innerHTML;
     editing.category = form.category.value;
     editing.published = document.getElementById("published").checked;
+  }
+
+  function editorInitialHtml(src) {
+    if (!src) return "";
+    if (looksLikeHtml(src)) return sanitizeRichHtml(src, { allowBlob: true });
+    return sanitizeRichHtml(renderMarkdown(src));
+  }
+
+  function saveSelection() {
+    const editor = document.getElementById("body");
+    const sel = window.getSelection();
+    if (!editor || !sel || !sel.rangeCount) return;
+    if (!editor.contains(sel.anchorNode)) return;
+    savedRange = sel.getRangeAt(0).cloneRange();
+  }
+
+  function restoreSelection() {
+    const editor = document.getElementById("body");
+    if (!editor) return;
+    editor.focus();
+    if (!savedRange) return;
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(savedRange);
+  }
+
+  function exec(command, value) {
+    restoreSelection();
+    document.execCommand(command, false, value);
+    saveSelection();
+  }
+
+  function applyColor(color) {
+    exec("foreColor", color);
+  }
+
+  function applyLink() {
+    restoreSelection();
+    const raw = window.prompt("リンク先のURL（https:// から）", "https://");
+    if (!raw) return;
+    const href = safeLinkUrl(raw.trim());
+    if (!href) {
+      document.getElementById("edit-error").textContent = "リンクは http:// または https:// で始まるURLにしてください。";
+      return;
+    }
+    const sel = window.getSelection();
+    const text = sel && !sel.isCollapsed ? sel.toString() : href;
+    document.execCommand("insertHTML", false, `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(text)}</a>`);
+    saveSelection();
+  }
+
+  function onEditorPaste(e) {
+    const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+    const imageItem = items.find((item) => item.type && item.type.indexOf("image/") === 0);
+    if (imageItem) {
+      e.preventDefault();
+      const file = imageItem.getAsFile();
+      if (file) insertInlineImage(file);
+      return;
+    }
+    e.preventDefault();
+    const html = e.clipboardData.getData("text/html");
+    const text = e.clipboardData.getData("text/plain");
+    if (html) document.execCommand("insertHTML", false, sanitizeRichHtml(html));
+    else document.execCommand("insertText", false, text);
+    saveSelection();
+  }
+
+  function onEditorDrop(e) {
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter((file) => file.type.indexOf("image/") === 0);
+    if (!files.length) return;
+    e.preventDefault();
+    files.forEach(insertInlineImage);
+  }
+
+  function insertInlineImage(file) {
+    const editor = document.getElementById("body");
+    const err = document.getElementById("edit-error");
+    if (!file.type || file.type.indexOf("image/") !== 0) {
+      err.textContent = "本文に入れられるのは画像ファイルです。";
+      return;
+    }
+    if (file.size > (cfg.maxFileBytes || 8 * 1024 * 1024)) {
+      err.textContent = `${file.name || "画像"} がサイズ上限を超えています。`;
+      return;
+    }
+    const id = "inl_" + Math.random().toString(36).slice(2, 10);
+    const url = URL.createObjectURL(file);
+    pendingInline.push({ id, file, url });
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "";
+    img.setAttribute("data-inline", id);
+    restoreSelection();
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) {
+      editor.appendChild(img);
+    } else {
+      const range = sel.getRangeAt(0);
+      range.deleteContents();
+      range.insertNode(img);
+      range.setStartAfter(img);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    saveSelection();
+    if (err) err.textContent = "";
+  }
+
+  function bodyForStorage(html) {
+    const clean = sanitizeRichHtml(html, { allowBlob: true });
+    const doc = new DOMParser().parseFromString(clean, "text/html");
+    const pending = [];
+    doc.querySelectorAll("img[data-inline]").forEach((img) => {
+      const id = img.getAttribute("data-inline");
+      const item = pendingInline.find((entry) => entry.id === id);
+      if (!item) {
+        img.remove();
+        return;
+      }
+      pending.push(item);
+      img.remove();
+    });
+    return { html: doc.body.innerHTML, pending };
+  }
+
+  function replaceInlineImages(html, urls) {
+    const clean = sanitizeRichHtml(html, { allowBlob: true });
+    const doc = new DOMParser().parseFromString(clean, "text/html");
+    doc.querySelectorAll("img[data-inline]").forEach((img) => {
+      const url = urls[img.getAttribute("data-inline")];
+      if (!url) {
+        img.remove();
+        return;
+      }
+      img.setAttribute("src", url);
+      img.removeAttribute("data-inline");
+    });
+    return sanitizeRichHtml(doc.body.innerHTML);
   }
 
   function addFiles(fileList) {
@@ -258,13 +460,46 @@
     const err = document.getElementById("edit-error");
     err.textContent = "保存しています…";
     try {
-      const saved = await PortalAPI.savePost({
+      const prepared = bodyForStorage(document.getElementById("body").innerHTML);
+      if (prepared.html.length > 49000) {
+        err.textContent = "本文が長すぎます。文章を短くするか、画像の枚数を減らしてください。";
+        return;
+      }
+      const published = document.getElementById("published").checked;
+      let saved = await PortalAPI.savePost({
         id: editing.id,
         title: form.title.value.trim(),
-        body: form.body.value,
+        body: prepared.html,
         category: form.category.value,
-        published: document.getElementById("published").checked
+        published
       });
+      if (prepared.pending.length) {
+        const urls = {};
+        for (const item of prepared.pending) {
+          err.textContent = `${item.file.name || "画像"} を本文に挿入しています…`;
+          const base64 = await PortalAPI.readAsBase64(item.file);
+          const att = await PortalAPI.uploadAttachment(saved.id, item.file, base64);
+          urls[item.id] = att.url;
+          const live = document.querySelector(`#body img[data-inline="${item.id}"]`);
+          if (live) {
+            live.src = att.url;
+            live.removeAttribute("data-inline");
+          }
+          pendingInline = pendingInline.filter((entry) => entry.id !== item.id);
+        }
+        const placed = replaceInlineImages(document.getElementById("body").innerHTML, urls);
+        if (placed.length > 49000) {
+          err.textContent = "本文が長すぎます。文章を短くするか、画像の枚数を減らしてください。";
+          return;
+        }
+        saved = await PortalAPI.savePost({
+          id: saved.id,
+          title: form.title.value.trim(),
+          body: placed,
+          category: form.category.value,
+          published
+        });
+      }
       editing = saved;
       for (const file of pendingFiles) {
         err.textContent = `${file.name} をアップロード中…`;

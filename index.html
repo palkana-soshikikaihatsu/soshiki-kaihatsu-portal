@@ -8,7 +8,7 @@
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;800&family=Noto+Serif+JP:wght@600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=10">
+  <link rel="stylesheet" href="assets/css/style.css?v=12">
 </head>
 <body data-page="home">
   <header class="site-header" id="site-header"></header>
@@ -150,7 +150,7 @@
 
   <footer class="site-footer" id="site-footer"></footer>
   <script src="assets/js/config.js?v=10"></script>
-  <script src="assets/js/common.js?v=8"></script>
+  <script src="assets/js/common.js?v=12"></script>
   <script src="assets/js/api.js?v=8"></script>
   <script src="assets/js/access.js?v=9"></script>
   <script>
@@ -173,7 +173,7 @@
             <div class="news-body">
               <div class="news-meta">${demo}<span>${formatDate(post.createdAt)}</span></div>
               <h3>${escapeHtml(post.title)}</h3>
-              <p>${escapeHtml((post.body || "").replace(/\s+/g, " ").slice(0, 90))}…</p>
+              <p>${escapeHtml(plainExcerpt(post.body, 90))}</p>
             </div>
           </a>`;
         }).join("");
