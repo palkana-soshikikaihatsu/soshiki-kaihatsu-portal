@@ -11,6 +11,7 @@ const SESSION_HOURS = 12;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const LOGIN_MAX_FAIL = 30;
+const COMMENT_MAX = 1000;
 
 function doGet(e) {
   return handle_(normalize_(e && e.parameter ? e.parameter : {}));
@@ -50,7 +51,7 @@ function handle_(req) {
     var result;
     switch (action) {
       case "ping":
-        result = { ok: true, service: "od-portal", version: 3 };
+        result = { ok: true, service: "od-portal", version: 4 };
         break;
       case "login":
         result = login_(req.username, req.password);
@@ -100,6 +101,18 @@ function handle_(req) {
       case "enterPortal":
         result = enterPortal_(req.staffId);
         break;
+      case "getEngagement":
+        result = getEngagement_(req.postId || req.id, req.staffId, true);
+        break;
+      case "toggleLike":
+        result = toggleLike_(req.postId || req.id, req.staffId);
+        break;
+      case "addComment":
+        result = addComment_(req.postId || req.id, req.staffId, req.body);
+        break;
+      case "deleteComment":
+        result = deleteComment_(req.id, req.staffId, req.token);
+        break;
       default:
         result = { ok: false, error: "未知のアクションです: " + action };
     }
@@ -129,6 +142,9 @@ function setup() {
   ensureSheet_(ss, "LoginLog", ["at", "username", "success", "note"]);
   ensureSheet_(ss, "whitelist", ["職員番号", "氏名"]);
   ensureSheet_(ss, "AccessLog", ["at", "staffId", "name", "action", "note"]);
+  ensureSheet_(ss, "PostViews", ["id", "postId", "staffId", "name", "createdAt"]);
+  ensureSheet_(ss, "PostLikes", ["id", "postId", "staffId", "name", "createdAt"]);
+  ensureSheet_(ss, "PostComments", ["id", "postId", "staffId", "name", "body", "createdAt"]);
 
   var folder;
   if (props.getProperty("DRIVE_FOLDER_ID")) {
@@ -369,6 +385,9 @@ function deletePost_(id) {
   var atts = objects_(sh_("Attachments")).filter(function (a) { return a.postId === id; });
   atts.forEach(function (a) { deleteAttachment_(a.id); });
   posts.deleteRow(row.index + 1);
+  deleteRowsByPostId_("PostViews", id);
+  deleteRowsByPostId_("PostLikes", id);
+  deleteRowsByPostId_("PostComments", id);
   return { ok: true };
 }
 
@@ -462,6 +481,169 @@ function changePassword_(token, currentPassword, newPassword) {
   var cred = hashPassword_(newPassword);
   sh_("Admins").getRange(row.index + 1, 3, 1, 2).setValues([[cred.salt, cred.hash]]);
   return { ok: true };
+}
+
+function ensureEngagementSheets_() {
+  var ss = ss_();
+  ensureSheet_(ss, "PostViews", ["id", "postId", "staffId", "name", "createdAt"]);
+  ensureSheet_(ss, "PostLikes", ["id", "postId", "staffId", "name", "createdAt"]);
+  ensureSheet_(ss, "PostComments", ["id", "postId", "staffId", "name", "body", "createdAt"]);
+}
+
+function requireStaff_(staffId) {
+  var staff = findStaff_(staffId);
+  if (!staff) throw new Error("職員番号を確認できません。再度入場してください。");
+  return staff;
+}
+
+function requirePublishedPost_(postId) {
+  if (!postId) throw new Error("記事IDがありません");
+  var row = findRow_(sh_("Posts"), "id", postId);
+  if (row.index < 0) throw new Error("記事が見つかりません");
+  if (!toBool_(row.obj.published)) throw new Error("記事が見つかりません");
+  return row.obj;
+}
+
+function engagementRows_(sheetName, postId) {
+  return objects_(sh_(sheetName)).filter(function (r) {
+    return String(r.postId) === String(postId);
+  });
+}
+
+function publicComment_(c, staffId) {
+  var mine = false;
+  if (staffId) mine = normalizeStaffId_(c.staffId) === normalizeStaffId_(staffId);
+  return {
+    id: c.id,
+    postId: c.postId,
+    name: String(c.name || "").trim() || "職員",
+    body: String(c.body || ""),
+    createdAt: c.createdAt,
+    mine: mine
+  };
+}
+
+function recordView_(postId, staff) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var sheet = sh_("PostViews");
+    var exists = objects_(sheet).some(function (r) {
+      return String(r.postId) === String(postId) &&
+        normalizeStaffId_(r.staffId) === staff.staffId;
+    });
+    if (!exists) sheet.appendRow([uid_(), postId, staff.staffId, staff.name || "", nowIso_()]);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getEngagement_(postId, staffId, recordView) {
+  requirePublishedPost_(postId);
+  ensureEngagementSheets_();
+  var staff = staffId ? requireStaff_(staffId) : null;
+  if (staff && recordView) recordView_(postId, staff);
+  var views = engagementRows_("PostViews", postId);
+  var likes = engagementRows_("PostLikes", postId);
+  var comments = engagementRows_("PostComments", postId);
+  comments.sort(function (a, b) {
+    return String(a.createdAt).localeCompare(String(b.createdAt));
+  });
+  var liked = false;
+  if (staff) {
+    liked = likes.some(function (r) {
+      return normalizeStaffId_(r.staffId) === staff.staffId;
+    });
+  }
+  return {
+    ok: true,
+    viewCount: views.length,
+    likeCount: likes.length,
+    liked: liked,
+    comments: comments.map(function (c) {
+      return publicComment_(c, staff && staff.staffId);
+    })
+  };
+}
+
+function toggleLike_(postId, staffId) {
+  requirePublishedPost_(postId);
+  var staff = requireStaff_(staffId);
+  ensureEngagementSheets_();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var sheet = sh_("PostLikes");
+    var values = sheet.getDataRange().getValues();
+    var headers = values[0] || [];
+    var postIdx = headers.indexOf("postId");
+    var staffIdx = headers.indexOf("staffId");
+    var found = -1;
+    for (var i = 1; i < values.length; i++) {
+      if (String(values[i][postIdx]) === String(postId) &&
+          normalizeStaffId_(values[i][staffIdx]) === staff.staffId) {
+        found = i;
+        break;
+      }
+    }
+    if (found >= 0) sheet.deleteRow(found + 1);
+    else sheet.appendRow([uid_(), postId, staff.staffId, staff.name || "", nowIso_()]);
+  } finally {
+    lock.releaseLock();
+  }
+  return getEngagement_(postId, staff.staffId, false);
+}
+
+function addComment_(postId, staffId, body) {
+  requirePublishedPost_(postId);
+  var staff = requireStaff_(staffId);
+  ensureEngagementSheets_();
+  body = String(body || "").replace(/\r\n/g, "\n").trim();
+  if (!body) throw new Error("コメントを入力してください");
+  if (body.length > COMMENT_MAX) {
+    throw new Error("コメントは" + COMMENT_MAX + "文字以内にしてください");
+  }
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    sh_("PostComments").appendRow([
+      uid_(), postId, staff.staffId, staff.name || "", body, nowIso_()
+    ]);
+  } finally {
+    lock.releaseLock();
+  }
+  return getEngagement_(postId, staff.staffId, false);
+}
+
+function deleteComment_(id, staffId, token) {
+  if (!id) throw new Error("コメントIDがありません");
+  ensureEngagementSheets_();
+  var sheet = sh_("PostComments");
+  var row = findRow_(sheet, "id", id);
+  if (row.index < 0) throw new Error("コメントが見つかりません");
+  var admin = token ? getSession_(token) : null;
+  var staff = staffId ? findStaff_(staffId) : null;
+  if (!admin) {
+    if (!staff) throw new Error("職員番号を確認できません。再度入場してください。");
+    if (normalizeStaffId_(row.obj.staffId) !== staff.staffId) {
+      throw new Error("自分のコメントだけ削除できます");
+    }
+  }
+  sheet.deleteRow(row.index + 1);
+  return getEngagement_(row.obj.postId, staff ? staff.staffId : staffId, false);
+}
+
+function deleteRowsByPostId_(sheetName, postId) {
+  var sheet = ss_().getSheetByName(sheetName);
+  if (!sheet) return;
+  var values = sheet.getDataRange().getValues();
+  if (values.length < 2) return;
+  var headers = values[0];
+  var pi = headers.indexOf("postId");
+  if (pi < 0) return;
+  for (var i = values.length - 1; i >= 1; i--) {
+    if (String(values[i][pi]) === String(postId)) sheet.deleteRow(i + 1);
+  }
 }
 
 function publicAtt_(a) {

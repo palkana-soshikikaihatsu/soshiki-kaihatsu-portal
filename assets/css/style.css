@@ -334,6 +334,54 @@ a { color: var(--blue-dark); }
 .image-attach img { width: 100%; display: block; }
 .image-attach figcaption { padding: 10px 12px; font-size: 13px; color: var(--muted); }
 
+.engage {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.engage-stats {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+}
+.engage-stat {
+  display: inline-flex; align-items: center; gap: 8px;
+  color: var(--muted); font-size: 14px; font-weight: 700;
+}
+.engage-stat strong { color: var(--navy); font-size: 16px; }
+.like-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line); background: #fff; color: var(--navy);
+  border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 14px; font-weight: 700;
+  cursor: pointer;
+}
+.like-btn:hover { border-color: #fb7185; color: #be123c; }
+.like-btn.is-liked {
+  background: #fff1f2; border-color: #fda4af; color: #be123c;
+}
+.like-btn:disabled { opacity: .6; cursor: wait; }
+.like-btn svg { width: 18px; height: 18px; }
+.engage-note { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.comment-block { margin-top: 24px; }
+.comment-block h2 { margin: 0 0 12px; font-size: 18px; }
+.comment-list { display: grid; gap: 12px; }
+.comment-item {
+  background: #f8fafc; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+}
+.comment-meta {
+  display: flex; justify-content: space-between; gap: 12px; align-items: center;
+  font-size: 12px; color: var(--muted); margin-bottom: 6px;
+}
+.comment-meta strong { color: var(--navy); font-size: 13px; }
+.comment-body { margin: 0; white-space: pre-wrap; }
+.comment-del {
+  border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px;
+  cursor: pointer; padding: 0;
+}
+.comment-del:hover { color: #b91c1c; }
+.comment-form { margin-top: 16px; }
+.comment-form textarea { min-height: 110px; }
+.comment-form .form-actions { margin-top: 10px; }
+.comment-empty { color: var(--muted); font-size: 14px; margin: 0; }
+
 .login-wrap { max-width: 420px; margin: 48px auto; }
 .form-card { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 28px; }
 label { display: block; font-size: 13px; font-weight: 700; margin: 14px 0 6px; }

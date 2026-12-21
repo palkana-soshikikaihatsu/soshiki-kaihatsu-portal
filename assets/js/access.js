@@ -58,5 +58,6 @@
         location.reload();
       };
     }
+    document.dispatchEvent(new CustomEvent("portal:visitor", { detail: data }));
   }
 })();

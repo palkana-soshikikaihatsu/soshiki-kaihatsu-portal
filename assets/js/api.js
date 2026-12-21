@@ -61,7 +61,7 @@
         body: JSON.stringify(payload)
       });
     } catch (err) {
-      throw new Error("サーバーに接続できませんでした。通信環境を確認して、もう一度保存してください。");
+        throw new Error("サーバーに接続できませんでした。通信環境を確認して、もう一度お試しください。");
     }
     return parseGasJson(await res.text());
   }
@@ -143,6 +143,9 @@
       const post = DEMO_POSTS.find((p) => p.id === payload.id) || DEMO_POSTS[0];
       return Promise.resolve({ ok: true, demo: true, post });
     }
+    if (action === "getEngagement" || action === "toggleLike" || action === "addComment" || action === "deleteComment") {
+      return Promise.resolve(handleDemoEngagement(payload));
+    }
     if (action === "enterPortal") {
       return Promise.resolve({
         ok: false,
@@ -155,6 +158,96 @@
       demo: true,
       error: "バックエンド未設定のため、投稿・ログインはできません。gas/README.md の手順でGASを接続してください。"
     });
+  }
+
+  const ENGAGE_KEY = "od_portal_engagement";
+
+  function readEngage() {
+    try {
+      return JSON.parse(localStorage.getItem(ENGAGE_KEY) || "{}");
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeEngage(data) {
+    localStorage.setItem(ENGAGE_KEY, JSON.stringify(data));
+  }
+
+  function demoBucket(all, postId) {
+    if (!all[postId]) all[postId] = { views: {}, likes: {}, comments: [] };
+    if (!all[postId].views) all[postId].views = {};
+    if (!all[postId].likes) all[postId].likes = {};
+    if (!all[postId].comments) all[postId].comments = [];
+    return all[postId];
+  }
+
+  function demoEngagementResult(bucket, staffId) {
+    const visitor = getVisitor();
+    const name = (visitor && visitor.name) || "";
+    return {
+      ok: true,
+      demo: true,
+      viewCount: Object.keys(bucket.views).length,
+      likeCount: Object.keys(bucket.likes).length,
+      liked: Boolean(staffId && bucket.likes[staffId]),
+      comments: (bucket.comments || []).map((c) => ({
+        id: c.id,
+        postId: c.postId,
+        name: c.name || name || "職員",
+        body: c.body,
+        createdAt: c.createdAt,
+        mine: Boolean(staffId && c.staffId === staffId)
+      }))
+    };
+  }
+
+  function handleDemoEngagement(payload) {
+    const staffId = String(payload.staffId || "").trim();
+    const visitor = getVisitor();
+    if (!staffId || !visitor || visitor.staffId !== staffId) {
+      return { ok: false, demo: true, error: "職員番号を確認できません。再度入場してください。" };
+    }
+    const all = readEngage();
+    let postId = String(payload.postId || "");
+    if (payload.action === "deleteComment") {
+      Object.keys(all).forEach((key) => {
+        const found = (all[key].comments || []).some((c) => c.id === payload.id);
+        if (found) postId = key;
+      });
+    }
+    if (!postId) postId = String(payload.id || "");
+    const bucket = demoBucket(all, postId);
+    if (payload.action === "getEngagement") {
+      bucket.views[staffId] = true;
+    }
+    if (payload.action === "toggleLike") {
+      if (bucket.likes[staffId]) delete bucket.likes[staffId];
+      else bucket.likes[staffId] = true;
+    }
+    if (payload.action === "addComment") {
+      const body = String(payload.body || "").trim();
+      if (!body) return { ok: false, demo: true, error: "コメントを入力してください" };
+      if (body.length > 1000) return { ok: false, demo: true, error: "コメントは1000文字以内にしてください" };
+      bucket.comments.push({
+        id: "c_" + Date.now() + "_" + Math.random().toString(16).slice(2),
+        postId,
+        staffId,
+        name: visitor.name || "職員",
+        body,
+        createdAt: new Date().toISOString()
+      });
+    }
+    if (payload.action === "deleteComment") {
+      const idx = bucket.comments.findIndex((c) => c.id === payload.id);
+      if (idx < 0) return { ok: false, demo: true, error: "コメントが見つかりません" };
+      if (bucket.comments[idx].staffId !== staffId) {
+        return { ok: false, demo: true, error: "自分のコメントだけ削除できます" };
+      }
+      bucket.comments.splice(idx, 1);
+    }
+    writeEngage(all);
+    return demoEngagementResult(bucket, staffId);
   }
 
   function getSession() {
@@ -221,6 +314,36 @@
       const data = await request({ action: "getPost", id, token });
       if (!data.ok) throw new Error(data.error || "記事を取得できませんでした");
       return data.post;
+    },
+    staffPayload() {
+      const visitor = getVisitor();
+      return visitor && visitor.staffId ? { staffId: visitor.staffId } : {};
+    },
+    async getEngagement(postId) {
+      const data = await request(Object.assign({ action: "getEngagement", postId }, this.staffPayload()));
+      if (!data.ok) throw new Error(data.error || "閲覧情報を取得できませんでした");
+      return data;
+    },
+    async toggleLike(postId) {
+      const data = await request(Object.assign({ action: "toggleLike", postId }, this.staffPayload()));
+      if (!data.ok) throw new Error(data.error || "いいねを更新できませんでした");
+      return data;
+    },
+    async addComment(postId, body) {
+      const payload = Object.assign({ action: "addComment", postId, body }, this.staffPayload());
+      const data = gasConfigured() ? await requestPost(payload) : await handleDemo(payload);
+      if (!data.ok) throw new Error(data.error || "コメントを投稿できませんでした");
+      return data;
+    },
+    async deleteComment(id) {
+      const session = getSession();
+      const data = await request(Object.assign({
+        action: "deleteComment",
+        id,
+        token: session && session.token
+      }, this.staffPayload()));
+      if (!data.ok) throw new Error(data.error || "コメントを削除できませんでした");
+      return data;
     },
     async login(username, password) {
       const data = await request({ action: "login", username, password });
